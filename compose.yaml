@@ -12,6 +12,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?in .env setzen}
       # Wird nur vom Init-Skript gelesen, um die Airflow-Datenbank anzulegen.
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?in .env setzen}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?in .env setzen}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro

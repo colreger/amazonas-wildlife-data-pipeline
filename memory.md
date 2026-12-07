@@ -1,6 +1,6 @@
 # Memory — Amazonas-Pipeline (Neuaufbau)
 
-Last updated: 2026-12-06 (Europe/Berlin) · Branch `main` · letzter Commit `0054d42 Schritt 1: Gerüst`
+Last updated: 2026-12-07 (Europe/Berlin) · Branch `main` · Schritt 2 committet
 
 Kontext: Neuaufbau des fertigen Projekts `../Amazonas Wildlife Data Pipeline` von null, um die
 Skills `/architect`, `/review`, `/recover`, `/remember` zu testen. Am Ende Vergleich mit dem Original.
@@ -16,6 +16,10 @@ Gearbeitet wird in Claude Code in diesem Ordner. Ordnernamen, die vom Original a
   - `.env` (lokal, nicht im Repo) enthält DB-Passwörter und die Airflow-Schlüssel `AIRFLOW_FERNET_KEY`, `AIRFLOW_JWT_SECRET`, `AIRFLOW_API_SECRET_KEY`. `.env.example` beschreibt, wie man sie erzeugt.
   - `data/` — `amazon_gbif.json` (765 Einträge), `amazon_gbif_followup.json` (14 Einträge), `amazon_gbif.md`; byte-gleich mit dem Original. Eintrag: `[gbif_id, species, observed_on, rights_holder, license_url]`; `rights_holder` kann null sein. Im Container nur lesend unter `/opt/airflow/data`.
   - `dags/` — leer (nur `.gitkeep`).
+
+- **Schritt 2 (Datenbank vorbereiten): fertig, getestet, committet.**
+  - `postgres/init/02-schemas.sh` — Schemas `raw`, `vault`, `analytics` (Eigentümer: Hauptbenutzer); `grafana_reader` (Passwort `GRAFANA_DB_PASSWORD` in `.env`) mit `USAGE` + `SELECT` nur auf `analytics`, `default_transaction_read_only = on`, Standardrechte für künftige Tabellen/Views des Hauptbenutzers; `REVOKE CONNECT ON DATABASE airflow FROM PUBLIC`.
+  - Getestet 2026-12-06 (Testname `amazonas-v2-review`, danach gelöscht): Lesen in `analytics` inkl. später angelegter View klappt; Schreiben, `raw`/`vault` lesen, Tabelle in `public` anlegen, Verbindung zu `airflow` werden abgelehnt — auch wenn der Nur-Lese-Modus abgeschaltet ist.
 
 ## Decisions made
 
@@ -46,14 +50,16 @@ Geprüft am 2026-12-06 nur unter dem Testnamen `docker compose -p amazonas-v2-re
 
 ## Current state
 
-- Schritt 1 abgeschlossen und committet.
+- Schritte 1 und 2 abgeschlossen und committet.
+- `TODO.md` (von der Entwicklerin, nicht committet): Ideen für später — eigene Benutzer `loader`/`dbt_runner`, BigQuery-Variante, dbt Source Freshness. Erst besprechen, dann in den Plan.
+- Wunsch 2026-12-07: rudimentärer Healthcheck und rudimentäres Monitoring; Demo für ein Interview am 2026-12-08.
 - Original-Projekt läuft parallel in Docker (`amazonaswildlifedatapipeline-grafana-1` auf 3036, `...-postgres-1`) — nicht anfassen.
 
 ## Next session starts with
 
-1. Plan-Schritt 2 mit `/architect` beginnen: Bereiche `raw`, `vault`, `analytics` und Nur-Lese-Benutzer für Grafana.
-2. Achtung: Neue Skripte in `postgres/init/` laufen nur bei leerem Volume. Nach Änderungen `docker compose down -v` (löscht die Datenbank) oder die Änderung anders einspielen.
-3. Danach `/review`, `/remember save`, Commit.
+1. Plan-Schritt 3: Ladeprogramm (Lieferung einlesen, in `raw` archivieren, prüfen, Ablehnungsgrund) mit pytest-Tests.
+2. Healthcheck/Monitoring in den Plan aufnehmen (Umfang mit der Entwicklerin klären).
+3. Achtung: Skripte in `postgres/init/` laufen nur bei leerem Volume; nach Änderungen `docker compose down -v` (löscht die Datenbank).
 
 ## Open questions
 
