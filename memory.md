@@ -20,10 +20,11 @@ Ordnernamen, die vom Original abweichen, bleiben so.
 | `dags/amazonas/load.py` | Laden | Lieferung in `raw` archivieren (eine Transaktion, nur INSERT) |
 | `dags/sql/create_tables.sql` | DB-Setup | Tabellen/Views, idempotent |
 | `dags/sql/build_star_schema.sql` | Star Schema | pro Ladevorgang: `load_summary`, `dim_species`, Upsert `fct_observations` |
+| `docs/datenbank-uebersicht.md` | Doku | Alle Datenbanken, Schemas, Tabellen, Rechte — einfach erklärt |
 | `tests/test_validate.py`, `tests/test_real_deliveries.py` | Tests | 8 pytest-Tests |
 | `grafana/provisioning/…`, `grafana/dashboards/amazonas.json` | Dashboard | Datenquelle (`grafana_reader`) + Dashboard |
 
-DAG: `check_postgres` (Healthcheck, 3 Retries à 10 s) → `create_tables` → `load_snapshot` → `check_snapshot` (SQLCheckOperator 765/374) → `load_followup` → `build_star_schema` → `check_fct_columns` (SQLColumnCheckOperator) + `check_mart` (SQLCheckOperator). `on_failure_callback` schreibt `PIPELINE-ALARM …` ins Task-Log.
+DAG: `check_postgres` (Healthcheck, 3 Retries à 10 s) → `create_tables` → `load_snapshot` → `check_snapshot` (SQLCheckOperator 765/374) → `load_followup` → `build_star_schema` → `check_fct_columns` (SQLColumnCheckOperator) + `check_mart` + `check_idempotency` (beide SQLCheckOperator). `on_failure_callback` schreibt `PIPELINE-ALARM …` ins Task-Log.
 
 Tabellen: `raw.load_runs`, `raw.delivery_rows`; `analytics.dim_species`, `analytics.fct_observations`, `analytics.load_summary`, Views `analytics.mart_species_month`, `analytics.rejected_rows`.
 
@@ -57,6 +58,7 @@ Getestet 2026-12-07 unter Testname `amazonas-v2-review` (danach gelöscht):
 - Lauf 2: snapshot 765 unverändert; followup 13 unverändert, 1 abgewiesen; Zahlen in fct/Mart gleich (idempotent).
 - Healthcheck: `ALTER DATABASE amazonas ALLOW_CONNECTIONS false` → `check_postgres` scheitert nach 4 Versuchen (~40 s), Rest `upstream_failed`, nichts geladen, `PIPELINE-ALARM` im Log. (Postgres ganz stoppen geht nicht: Airflow-Metadaten liegen in derselben Instanz.)
 - Grafana zeigt alle Felder mit Daten.
+- `check_idempotency`: Lauf 1 und 2 grün; nach absichtlich verfälschter Zeile in `fct_observations` meldet Lauf 3 „1 aktualisiert“ → Task rot, `PIPELINE-ALARM` im Log.
 
 Unter dem normalen Projektnamen lief der Stack noch nie (kein Volume `pgdata`).
 
@@ -67,7 +69,7 @@ Unter dem normalen Projektnamen lief der Stack noch nie (kein Volume `pgdata`).
 
 ## Next session starts with
 
-1. Nach dem Interview: README, Vergleich mit dem Original, Punkte aus `TODO.md`.
+1. Nach dem Interview: BigQuery-Übung (siehe `TODO.md`), README, Vergleich mit dem Original, Punkte aus `TODO.md`.
 2. Achtung: Skripte in `postgres/init/` laufen nur bei leerem Volume (`docker compose down -v` löscht die Datenbank).
 
 ## Open questions

@@ -57,7 +57,7 @@ Grund: Die Stelle verlangt Airflow, nicht dbt; die Demo muss bis zum nächsten T
 2. **Datenbank vorbereiten** — erledigt (2026-12-06).
 3. **Ladeprogramm:** Lieferung einlesen, prüfen, jede Zeile mit Ladekennung in `raw` archivieren; pytest-Tests für die Prüfregeln.
 4. **SQL:** Tabellen in `raw` und `analytics`, Aufbau des Star Schemas pro Ladevorgang in der richtigen Reihenfolge.
-5. **DAG:** `check_postgres` → `create_tables` → `load_snapshot` → `check_snapshot` → `load_followup` → `build_star_schema` → `quality_checks`; `on_failure_callback` für alle Tasks.
+5. **DAG:** `check_postgres` → `create_tables` → `load_snapshot` → `check_snapshot` → `load_followup` → `build_star_schema` → `check_fct_columns`, `check_mart`, `check_idempotency`; `on_failure_callback` für alle Tasks.
 6. **Grafana:** Datenquelle und Dashboard (drei Felder) als Dateien.
 7. **Nach dem Interview:** README, Vergleich mit dem Original, Punkte aus `TODO.md`.
 
@@ -66,6 +66,7 @@ Grund: Die Stelle verlangt Airflow, nicht dbt; die Demo muss bis zum nächsten T
 - Erster Trigger: Snapshot 765 neu; Folgelieferung 10 neu, 3 unverändert, 0 aktualisiert, 1 abgewiesen; insgesamt 775 Beobachtungen.
 - Zweiter Trigger: Snapshot 0 neu, 765 unverändert; Folgelieferung 0 neu, 13 unverändert, 0 aktualisiert, 1 abgewiesen; Zeilenzahlen in `fct_observations` und Mart unverändert.
 - Qualitätsprüfungen: GBIF-ID eindeutig und nicht leer; jede Beobachtung verweist auf eine existierende Art; Summe im Mart = Zahl der datierten Beobachtungen. Ein Fehler macht den Lauf rot.
+- Idempotenz automatisch (`check_idempotency`, ergänzt 2026-12-07): Kommt eine Datei mit gleichem Fingerabdruck wie beim vorigen Lauf, müssen neu und aktualisiert 0 sein, sonst wird der Lauf rot.
 - Healthcheck: Ist PostgreSQL gestoppt, scheitert `check_postgres` nach Wiederholungen, und nichts wird geladen.
 - Grafana unter `127.0.0.1:3037` zeigt alle drei Felder ohne Anmeldung, nur lesend.
 

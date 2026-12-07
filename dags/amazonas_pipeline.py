@@ -1,7 +1,7 @@
 """Amazonas-Pipeline: ein Trigger lädt beide GBIF-Lieferungen, baut das Star Schema und prüft es.
 
 check_postgres → create_tables → load_snapshot → check_snapshot → load_followup
-    → build_star_schema → [check_fct_columns, check_mart]
+    → build_star_schema → [check_fct_columns, check_mart, check_idempotency]
 """
 from __future__ import annotations
 
@@ -157,6 +157,28 @@ def amazonas_pipeline():
         """,
     )
 
+    # Idempotenz: Kam eine Datei unverändert noch einmal (gleicher Datei-Fingerabdruck wie beim
+    # vorigen Mal), darf sie nichts Neues und nichts Geändertes bringen. Sonst wird der Lauf rot.
+    # Beim allerersten Lauf gibt es kein "voriges Mal" → Prüfung gilt als bestanden.
+    check_idempotency = SQLCheckOperator(
+        task_id="check_idempotency",
+        conn_id=CONN_ID,
+        sql="""
+            WITH runs AS (
+              SELECT load_id, delivery, file_sha256,
+                     lag(file_sha256) OVER (PARTITION BY delivery ORDER BY load_id) AS previous_sha256,
+                     row_number()     OVER (PARTITION BY delivery ORDER BY load_id DESC) AS newest_first
+              FROM raw.load_runs
+            )
+            SELECT coalesce(bool_and(s.rows_new = 0 AND s.rows_updated = 0), true)
+                   AS same_file_changes_nothing
+            FROM runs r
+            JOIN analytics.load_summary s USING (load_id)
+            WHERE r.newest_first = 1
+              AND r.file_sha256 = r.previous_sha256
+        """,
+    )
+
     chain(
         check_postgres(),
         create_tables,
@@ -164,7 +186,7 @@ def amazonas_pipeline():
         check_snapshot,
         load_followup(),
         build_star_schema(),
-        [check_fct_columns, check_mart],
+        [check_fct_columns, check_mart, check_idempotency],
     )
 
 
