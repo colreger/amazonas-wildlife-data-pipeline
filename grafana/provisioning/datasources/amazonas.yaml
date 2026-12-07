@@ -1,0 +1,16 @@
+# Datenquelle: liest nur analytics, mit dem Nur-Lese-Benutzer grafana_reader.
+apiVersion: 1
+datasources:
+  - name: Amazonas
+    uid: amazonas-pg
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: grafana_reader
+    isDefault: true
+    editable: false
+    jsonData:
+      database: amazonas
+      sslmode: disable
+      postgresVersion: 1700
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

@@ -2,7 +2,8 @@
 
 Automatisierte Datenpipeline für zwei gespeicherte GBIF-Lieferungen mit Tierbeobachtungen
 aus dem Bundesstaat Amazonas. Ein Trigger in Airflow lädt, archiviert und prüft die
-Lieferungen, dbt baut ein Data Vault und daraus einen Data Mart, Grafana zeigt das Ergebnis.
+Lieferungen, SQL-Tasks in Airflow bauen ein Star Schema und einen Data Mart, Grafana zeigt
+das Ergebnis und den Pipeline-Status. (Kein dbt, kein Data Vault — Änderung vom 2026-12-07.)
 
 Der bestätigte Plan: `docs/plans/2026-12-05-amazonas-neuaufbau.md`. Er ist der Maßstab
 für jede Änderung. Abweichungen vom Plan erst mit der Entwicklerin besprechen.
@@ -10,6 +11,7 @@ für jede Änderung. Abweichungen vom Plan erst mit der Entwicklerin besprechen.
 ## Arbeitsweise
 
 - Neue Arbeit beginnt mit `/architect`, nach jedem Schritt folgen `/review` und `/remember save`.
+- Bei jeder erwähnten Datei Ort (Link) und Pipeline-Stufe nennen.
 - Eine Sitzung beginnt mit `/remember restore`.
 - Antworten auf Deutsch, einfach erklärt. Code, Tabellen- und Spaltennamen auf Englisch.
 
@@ -18,12 +20,12 @@ für jede Änderung. Abweichungen vom Plan erst mit der Entwicklerin besprechen.
 - Alles läuft in Docker Compose: `postgres`, `airflow`, `grafana`.
 - PostgreSQL, Datenbank `amazonas`, getrennte Bereiche:
   - `raw` — nur das Ladeprogramm schreibt hier; Archiv wird nur ergänzt, nie überschrieben
-  - `vault` — nur dbt; Hubs, Links, Satelliten; nur ergänzen
-  - `analytics` — nur dbt; aktueller Stand, fct, mart, load_summary
+  - `vault` — vorerst leer (für später)
+  - `analytics` — nur die SQL-Tasks des DAG; `dim_species`, `fct_observations`, `mart_species_month`, `load_summary`, `rejected_rows`
 - Airflow-Verwaltungsdaten liegen in der eigenen Datenbank `airflow`.
 - Grafana liest nur `analytics` und nur mit einem Nur-Lese-Benutzer.
-- dbt läuft in Airflow als ein Schritt mit `/opt/dbt-venv/bin/dbt build`.
-- Die Pipeline muss idempotent sein: wiederholtes Auslösen ändert Vault und Mart nicht.
+- DAG-Code in `dags/`, SQL-Dateien in `dags/sql/`, Ladeprogramm in `dags/amazonas/`, Tests in `tests/`.
+- Die Pipeline muss idempotent sein: wiederholtes Auslösen ändert `fct_observations` und Mart nicht.
 - Echte Daten liegen in `data/` und werden nie verändert. Künstliche Testdaten nur in `tests/fixtures/`.
 
 ## Befehle

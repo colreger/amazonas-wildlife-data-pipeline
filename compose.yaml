@@ -38,11 +38,14 @@ services:
       AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:?in .env setzen}
       # Nur lokal erreichbar (127.0.0.1): keine Anmeldung nötig.
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      # Verbindung "amazonas_db" für die Tasks. Steht nur in der Umgebung, nicht im Code.
+      AIRFLOW_CONN_AMAZONAS_DB: '{"conn_type": "postgres", "host": "postgres", "port": 5432, "schema": "amazonas", "login": "${POSTGRES_USER}", "password": "${POSTGRES_PASSWORD}"}'
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./dags:/opt/airflow/dags
       - ./data:/opt/airflow/data:ro
+      - ./tests:/opt/airflow/tests:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/v2/monitor/health', timeout=5)"]
       interval: 10s
@@ -60,6 +63,12 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/amazonas.json
+      # Für die Datenquelle (grafana/provisioning/datasources/amazonas.yaml)
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?in .env setzen}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,67 +1,76 @@
 # Memory — Amazonas-Pipeline (Neuaufbau)
 
-Last updated: 2026-12-07 (Europe/Berlin) · Branch `main` · Schritt 2 committet
+Last updated: 2026-12-07 (Europe/Berlin) · Branch `main` · Demo-Stand committet
 
 Kontext: Neuaufbau des fertigen Projekts `../Amazonas Wildlife Data Pipeline` von null, um die
-Skills `/architect`, `/review`, `/recover`, `/remember` zu testen. Am Ende Vergleich mit dem Original.
-Gearbeitet wird in Claude Code in diesem Ordner. Ordnernamen, die vom Original abweichen, bleiben so.
+Skills `/architect`, `/review`, `/recover`, `/remember` zu testen. Am 2026-12-08 Interview
+(Junior Data Engineer, Schwerpunkt Airflow) → Umfang gekürzt: kein dbt, Star Schema statt Data Vault.
+Ordnernamen, die vom Original abweichen, bleiben so.
 
-## What was built
+## What was built (alles getestet, committet)
 
-- `docs/plans/2026-12-05-amazonas-neuaufbau.md` — bestätigter Plan aus `/architect`. Maßstab für alles.
-- **Schritt 1 (Gerüst): fertig, reviewt, committet.**
-  - `compose.yaml` — `postgres` (postgres:17), `airflow` (eigenes Image, `airflow standalone`, LocalExecutor, 127.0.0.1:8080, ohne Login), `grafana` (grafana/grafana:13.3.0, 127.0.0.1:3037, anonym nur lesend). Volume `pgdata`.
-  - `airflow/Dockerfile` — `apache/airflow:3.4.0`; dbt in eigener venv `/opt/dbt-venv` (dbt-core 1.12.8, dbt-postgres 1.11.0).
-  - `postgres/init/01-airflow-db.sh` — legt beim ersten Start Benutzer und Datenbank `airflow` an (kein Superuser, getrennt von `amazonas`).
-  - `.env` (lokal, nicht im Repo) enthält DB-Passwörter und die Airflow-Schlüssel `AIRFLOW_FERNET_KEY`, `AIRFLOW_JWT_SECRET`, `AIRFLOW_API_SECRET_KEY`. `.env.example` beschreibt, wie man sie erzeugt.
-  - `data/` — `amazon_gbif.json` (765 Einträge), `amazon_gbif_followup.json` (14 Einträge), `amazon_gbif.md`; byte-gleich mit dem Original. Eintrag: `[gbif_id, species, observed_on, rights_holder, license_url]`; `rights_holder` kann null sein. Im Container nur lesend unter `/opt/airflow/data`.
-  - `dags/` — leer (nur `.gitkeep`).
+| Datei | Stufe | Aufgabe |
+|---|---|---|
+| `compose.yaml` | Gerüst | `postgres` 17, `airflow` 3.4.0 standalone (8080, ohne Login), `grafana` 13.3.0 (3037, anonym lesend) |
+| `airflow/Dockerfile` | Gerüst | Airflow-Image + pytest 9.2.0 (dbt entfernt) |
+| `postgres/init/01-airflow-db.sh` | DB-Setup | Datenbank/Benutzer `airflow` |
+| `postgres/init/02-schemas.sh` | DB-Setup | Schemas `raw`, `vault` (leer), `analytics`; `grafana_reader` nur lesend auf `analytics` |
+| `dags/amazonas_pipeline.py` | Airflow | DAG `amazonas_pipeline` |
+| `dags/amazonas/validate.py` | Laden/Prüfen | Prüfregeln + Hash, ohne Airflow testbar |
+| `dags/amazonas/load.py` | Laden | Lieferung in `raw` archivieren (eine Transaktion, nur INSERT) |
+| `dags/sql/create_tables.sql` | DB-Setup | Tabellen/Views, idempotent |
+| `dags/sql/build_star_schema.sql` | Star Schema | pro Ladevorgang: `load_summary`, `dim_species`, Upsert `fct_observations` |
+| `tests/test_validate.py`, `tests/test_real_deliveries.py` | Tests | 8 pytest-Tests |
+| `grafana/provisioning/…`, `grafana/dashboards/amazonas.json` | Dashboard | Datenquelle (`grafana_reader`) + Dashboard |
 
-- **Schritt 2 (Datenbank vorbereiten): fertig, getestet, committet.**
-  - `postgres/init/02-schemas.sh` — Schemas `raw`, `vault`, `analytics` (Eigentümer: Hauptbenutzer); `grafana_reader` (Passwort `GRAFANA_DB_PASSWORD` in `.env`) mit `USAGE` + `SELECT` nur auf `analytics`, `default_transaction_read_only = on`, Standardrechte für künftige Tabellen/Views des Hauptbenutzers; `REVOKE CONNECT ON DATABASE airflow FROM PUBLIC`.
-  - Getestet 2026-12-06 (Testname `amazonas-v2-review`, danach gelöscht): Lesen in `analytics` inkl. später angelegter View klappt; Schreiben, `raw`/`vault` lesen, Tabelle in `public` anlegen, Verbindung zu `airflow` werden abgelehnt — auch wenn der Nur-Lese-Modus abgeschaltet ist.
+DAG: `check_postgres` (Healthcheck, 3 Retries à 10 s) → `create_tables` → `load_snapshot` → `check_snapshot` (SQLCheckOperator 765/374) → `load_followup` → `build_star_schema` → `check_fct_columns` (SQLColumnCheckOperator) + `check_mart` (SQLCheckOperator). `on_failure_callback` schreibt `PIPELINE-ALARM …` ins Task-Log.
+
+Tabellen: `raw.load_runs`, `raw.delivery_rows`; `analytics.dim_species`, `analytics.fct_observations`, `analytics.load_summary`, Views `analytics.mart_species_month`, `analytics.rejected_rows`.
 
 ## Decisions made
 
-- Alle sieben Plan-Entscheidungen gelten (Docker Compose; eine PostgreSQL-Instanz mit `raw`/`vault`/`analytics`; Data Vault mit allen Versionen, weil im Bewerbungsanschreiben genannt; Versionierungstest nur im Test-Schema; jeder Trigger verarbeitet alles neu; dbt als ein Airflow-Schritt; Ergebnisse nur in Grafana).
-- Airflow als `standalone` in einem Container (weniger Teile, weniger RAM).
-- 2026-12-06 nach `/review`: **Grafana auf Port 3037** statt 3036, weil das Original-Projekt 3036 belegt; Plan entsprechend geändert (Abschnitt „So prüfen wir es“).
-- Airflow-Schlüssel fest aus `.env`, damit verschlüsselte Airflow-Daten einen Container-Neubau überstehen.
-- Postgres-Healthcheck mit `pg_isready -h 127.0.0.1`, damit Airflow erst nach den Init-Skripten startet.
+- 2026-12-07: **kein dbt** (Stelle verlangt Airflow), **Star Schema statt Data Vault** (Data Vault zeigt das Original), Versionierungstest und README gestrichen; Healthcheck + Monitoring neu. Steht im Plan unter „Änderungen am 2026-12-07“.
+- Grafana auf Port 3037 (3036 belegt das Original).
+- Airflow-Schlüssel fest aus `.env`; DB-Verbindung `amazonas_db` als `AIRFLOW_CONN_AMAZONAS_DB` (JSON) in `compose.yaml`, Werte aus `.env`.
+- Postgres-Healthcheck mit `pg_isready -h 127.0.0.1`.
+- Airflow nutzt den Hauptbenutzer; eigene Benutzer `loader`/`dbt_runner` → `TODO.md`.
 
 ## Problems solved
 
-- `pip` löst `dbt-postgres` sonst zu `dbt-core 1.13.0b1` (Beta) auf → `dbt-core==1.12.8` gepinnt.
-- Offene Airflow-Fragen geklärt: `AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS` schaltet das Login ab; `/api/v2/monitor/health` funktioniert in 3.4.
-- Airflow 3 führt in einem Container Aufgaben aus (Test-DAG lief „success“, auch mit Aufruf von `/opt/dbt-venv/bin/dbt`).
-- `/review` heißt als Skill wirklich `review` und startet — kein Umbenennen nötig.
+- Hook liefert **psycopg 3**: mehrere SQL-Befehle mit Parametern in einem `execute` verboten → Befehle einzeln; `with conn:` schließt in psycopg 3 die Verbindung → explizit `commit`/`rollback`.
+- Generierte Spalte `observed_month`: `date_trunc` auf `date` ist nicht immutable → `observed_on::timestamp`.
+- `load_summary` bei leerer Lieferung: `count(b.gbif_id)` statt `count(*)`.
+- Grafana „Abgewiesen im letzten Lauf“: letzter Lauf = ab letztem Snapshot-Ladevorgang (nicht Zeitfenster).
 
-## How to run and check it
+## How to run and check it (Demo)
 
 ```sh
 cd ~/Desktop/PROJECTS/amazonas-v2
-docker compose up -d --build --wait
-docker compose ps
+docker compose up -d --build --wait          # ca. 5 Min. beim ersten Mal
+docker compose exec airflow pytest -q /opt/airflow/tests -p no:cacheprovider
 ```
 
-Erwartet: alle drei Dienste `healthy`/`running`; http://127.0.0.1:8080 (Airflow), http://127.0.0.1:3037 (Grafana, leer). Erster Build ca. 5 Minuten.
+Dann http://127.0.0.1:8080 → DAG `amazonas_pipeline` → Trigger; danach http://127.0.0.1:3037.
 
-Geprüft am 2026-12-06 nur unter dem Testnamen `docker compose -p amazonas-v2-review ...` (danach mit `down -v --rmi local` entfernt). Unter dem normalen Projektnamen lief der Stack noch nie; ein Volume `pgdata` existiert also noch nicht.
+Getestet 2026-12-07 unter Testname `amazonas-v2-review` (danach gelöscht):
+- Lauf 1: snapshot 765 neu; followup 10 neu, 3 unverändert, 0 aktualisiert, 1 abgewiesen; 775 Beobachtungen, 379 Arten, Mart-Summe 775.
+- Lauf 2: snapshot 765 unverändert; followup 13 unverändert, 1 abgewiesen; Zahlen in fct/Mart gleich (idempotent).
+- Healthcheck: `ALTER DATABASE amazonas ALLOW_CONNECTIONS false` → `check_postgres` scheitert nach 4 Versuchen (~40 s), Rest `upstream_failed`, nichts geladen, `PIPELINE-ALARM` im Log. (Postgres ganz stoppen geht nicht: Airflow-Metadaten liegen in derselben Instanz.)
+- Grafana zeigt alle Felder mit Daten.
+
+Unter dem normalen Projektnamen lief der Stack noch nie (kein Volume `pgdata`).
 
 ## Current state
 
-- Schritte 1 und 2 abgeschlossen und committet.
-- `TODO.md` (von der Entwicklerin, nicht committet): Ideen für später — eigene Benutzer `loader`/`dbt_runner`, BigQuery-Variante, dbt Source Freshness. Erst besprechen, dann in den Plan.
-- Wunsch 2026-12-07: rudimentärer Healthcheck und rudimentäres Monitoring; Demo für ein Interview am 2026-12-08.
-- Original-Projekt läuft parallel in Docker (`amazonaswildlifedatapipeline-grafana-1` auf 3036, `...-postgres-1`) — nicht anfassen.
+- Demo-Umfang fertig. `TODO.md` (von der Entwicklerin) bleibt uncommittet.
+- Original-Projekt läuft parallel (`amazonaswildlifedatapipeline-*`) — nicht anfassen.
 
 ## Next session starts with
 
-1. Plan-Schritt 3: Ladeprogramm (Lieferung einlesen, in `raw` archivieren, prüfen, Ablehnungsgrund) mit pytest-Tests.
-2. Healthcheck/Monitoring in den Plan aufnehmen (Umfang mit der Entwicklerin klären).
-3. Achtung: Skripte in `postgres/init/` laufen nur bei leerem Volume; nach Änderungen `docker compose down -v` (löscht die Datenbank).
+1. Nach dem Interview: README, Vergleich mit dem Original, Punkte aus `TODO.md`.
+2. Achtung: Skripte in `postgres/init/` laufen nur bei leerem Volume (`docker compose down -v` löscht die Datenbank).
 
 ## Open questions
 
-- Grafana hat noch das Standardkonto `admin/admin` (nur lokal erreichbar; eventuell in Schritt 9 festlegen).
-- Entwicklerin möchte Erklärungen sehr einfach („wie für 11-Jährige“); Nebenfragen in Claude Code mit `/btw`.
+- Grafana-Standardkonto `admin/admin` (nur lokal).
+- Entwicklerin möchte Erklärungen sehr einfach; bei jeder Datei Ort + Stufe nennen.
